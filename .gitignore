@@ -21,3 +21,10 @@ Thumbs.db
 
 # Logs
 *.log
+# Local datasets (do not upload to GitHub)
+minority_cp/data/
+
+# Temporary experiment backups
+minority_cp/experiments/common_backup.py
+minority_cp/results/creditcard_result_backup.csv
+minority_cp/results/real_allocation_rule_quick_backup.csv

@@ -1,4 +1,5 @@
-"""Turn results/*.csv into figures/*.png.   Run:  python -m analysis.make_figures"""
+"""Turn results/*.csv into figures/*.png.   Run:  python -m analysis.make_figures [--quick]"""
+import sys
 import numpy as np, pandas as pd
 import matplotlib
 matplotlib.use("Agg")
@@ -79,19 +80,27 @@ def grouped_bars(ax, d, col, groups, key, labels=None):
     return s
 
 
-def fig_rule():                                       # RQ4
-    d = read("rule_vs_baselines.csv")
-    if d is None: return
+def fig_rule(csv="rule_vs_baselines.csv", out="fig4_rule_vs_baselines.png"):   # RQ4
+    d = read(csv)
+    if d is None or d.empty: return
+    models = list(d.model.unique()) if "model" in d.columns else [None]
     methods = list(d.method.unique())
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
-    for ax, col, title in zip(axes, ["set_size", "reliable"],
-                              ["average set size (lower = better)",
-                               "share of runs with rare coverage >= 0.85"]):
-        s = grouped_bars(ax, d, col, methods, "method")
-        ax.set_xticklabels([f"m = {m}" for m in s.m]); ax.set_title(title)
-        if col == "set_size": ax.set_ylim(min(1.0, d[col].min() - 0.1), d[col].max() + 0.05)
-    axes[0].legend(fontsize=7, loc="upper right")
-    save(fig, "fig4_rule_vs_baselines.png")
+    fig, axes = plt.subplots(len(models), 2, figsize=(11, 4 * len(models)), squeeze=False)
+    for row_i, mod in enumerate(models):
+        sub = d[d.model == mod] if mod is not None else d
+        for ax, col, title in zip(
+            axes[row_i],
+            ["set_size", "reliable"],
+            ["balanced set size (lower = better)", "share of runs with rare coverage >= 0.85"],
+        ):
+            s = grouped_bars(ax, sub, col, methods, "method")
+            ax.set_xticklabels([f"m = {m}" for m in s.m])
+            ax.set_title(f"{mod}: {title}" if mod is not None else title)
+            if col == "set_size":
+                ax.set_ylim(min(1.0, sub[col].min() - 0.1), sub[col].max() + 0.05)
+        axes[row_i, 0].legend(fontsize=7, loc="upper right")
+    fig.tight_layout()
+    save(fig, out)
 
 
 def fig_small_m():                                    # RQ5
@@ -100,7 +109,7 @@ def fig_small_m():                                    # RQ5
     fig, axes = plt.subplots(1, 3, figsize=(14, 3.8))
     for ax, col, title in zip(axes, ["cov_sd", "worst_cov", "set_size"],
                               ["coverage spread (lower = steadier)",
-                               "worst single run (higher = safer)", "average set size"]):
+                               "worst observed run (higher = safer)", "average set size"]):
         for c, meth in zip(C, d.method.unique()):
             s = d[d.method == meth]
             ax.plot(s.m, s[col], "o-", color=c, label=meth)
@@ -109,9 +118,9 @@ def fig_small_m():                                    # RQ5
     save(fig, "fig5_small_m.png")
 
 
-def fig_real():                                       # real datasets
-    d = read("real_datasets.csv")
-    if d is None: return
+def fig_real(csv="real_datasets.csv", out="fig6_real_datasets.png"):   # real datasets
+    d = read(csv)
+    if d is None or d.empty: return
     sets = list(d.dataset.unique())
     fig, axes = plt.subplots(2, len(sets), figsize=(min(5.4 * len(sets), 21), 6.4), squeeze=False)
     for j, name in enumerate(sets):
@@ -120,7 +129,7 @@ def fig_real():                                       # real datasets
         ax = axes[0, j]
         ax.barh(y, s.rare_cov, color=C[1]); ax.axvline(1 - ALPHA, color="k", ls=":")
         for yi, v in zip(y, s.rare_cov): ax.text(v + 0.01, yi, f"{v:.2f}", va="center", fontsize=8)
-        ax.set_title(f"{name} (m = {s.m[0]})"); ax.set_xlim(0, 1.15)
+        ax.set_title(f"{name} (m = {s.m.iloc[0]})"); ax.set_xlim(0, 1.15)
         ax.set_xlabel("rare-class coverage (target 0.90)")
         ax.set_yticks(y); ax.set_yticklabels(s.method if j == 0 else [""] * len(s)); ax.invert_yaxis()
         # set-size comparison: marginal CP is left out because its small sets are mostly empty sets
@@ -130,7 +139,35 @@ def fig_real():                                       # real datasets
         ax.set_xlabel("set size vs Mondrian 50/50 plain (95% CI, left = smaller)")
         ax.set_yticks(yt); ax.set_yticklabels(t.method if j == 0 else [""] * len(t)); ax.invert_yaxis()
     fig.tight_layout()
-    save(fig, "fig6_real_datasets.png")
+    save(fig, out)
+
+
+def fig_real_allocation(csv="real_allocation.csv", out="fig9_real_allocation.png"):
+    d = read(csv)
+    if d is None or d.empty: return
+    sets, models = list(d.dataset.unique()), list(d.model.unique())
+    fig, axes = plt.subplots(len(models), len(sets),
+                             figsize=(min(5.2 * len(sets), 20), 4.2 * len(models)),
+                             squeeze=False)
+    for i, mod in enumerate(models):
+        for j, name in enumerate(sets):
+            s = d[(d.dataset == name) & (d.model == mod)].reset_index(drop=True)
+            if s.empty:
+                axes[i, j].set_visible(False)
+                continue
+            y = np.arange(len(s))
+            ax = axes[i, j]
+            ax.barh(y, s.rare_cov, xerr=s.cov_sd, color=C[1], alpha=0.85)
+            ax.scatter(s.worst_cov, y, color=C[3], zorder=5, s=28, label="worst observed")
+            ax.axvline(1 - ALPHA, color="k", ls=":")
+            ax.set_title(f"{name}, {mod} (m = {s.m.iloc[0]})")
+            ax.set_xlim(0, 1.12)
+            ax.set_xlabel("rare-class coverage (mean +/- sd; red = worst observed)")
+            ax.set_yticks(y); ax.set_yticklabels(s.method if j == 0 else [""] * len(s)); ax.invert_yaxis()
+            if i == 0 and j == 0:
+                ax.legend(fontsize=8, loc="lower left")
+    fig.tight_layout()
+    save(fig, out)
 
 
 def fig_real_regime(csv="real_regime.csv", out="fig7_real_regime_map.png"):   # real-data regime map
@@ -157,11 +194,17 @@ def fig_real_regime(csv="real_regime.csv", out="fig7_real_regime_map.png"):   # 
     save(fig, out)
 
 
-def run():
-    for f in (fig_min_size, fig_regime_map, fig_leakage, fig_rule, fig_small_m, fig_real, fig_real_regime):
+def run(quick=False):
+    if quick:
+        fig_rule("rule_vs_baselines_quick.csv", "fig4_rule_vs_baselines_quick.png")
+        fig_real("real_datasets_quick.csv", "fig6_real_datasets_quick.png")
+        fig_real_allocation("real_allocation_quick.csv", "fig9_real_allocation_quick.png")
+        return
+    for f in (fig_min_size, fig_regime_map, fig_leakage, fig_rule, fig_small_m, fig_real,
+              fig_real_regime, fig_real_allocation):
         f()
     fig_real_regime("real_regime_jitter.csv", "fig8_real_regime_ties_broken.png")
 
 
 if __name__ == "__main__":
-    run()
+    run("--quick" in sys.argv)

@@ -8,7 +8,7 @@ from allocation.api import RareClassConformal
 
 assert not recommend(5).feasible and not recommend(15, alpha=0.05).feasible
 assert recommend(30).strategy == "cross_conformal"
-p = recommend(60); assert p.strategy == "dedicated_split" and p.n_cal == 19 and p.n_train == 41
+p = recommend(60); assert p.strategy == "dedicated_split" and p.n_cal == 15 and p.n_train == 45
 
 tr, cal = leakage_safe_split(np.arange(40), 16, np.random.default_rng(0))
 assert len(cal) == 16 and check_no_leakage(tr, cal)

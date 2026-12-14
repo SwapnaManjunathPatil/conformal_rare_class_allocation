@@ -16,24 +16,23 @@ The question this repo answers: *who gets the minority samples?* Calibration nee
 
 The current study, advisor, and user-facing API live in [`minority_cp/`](minority_cp/).
 
-## Progress so far (as of 14 Nov 2026)
+## Progress & Verified Components
 
-Built so far:
+Built and verified in `minority_cp/`:
 
-- Exploratory scripts `step01`–`step09` (threshold, shared vs per-class, train vs calibration, SMOTE leakage, regime check, allocation grid, rule vs baselines, cross-conformal, real datasets)
-- Packaged study in `minority_cp/`: conformal core, SMOTE rebalancing, allocation rule, advisor (`recommend`), `RareClassConformal` API
-- Experiments RQ1–RQ5 plus real-data runs, with seeded CSVs in `results/` and figures in `figures/`
-- Leakage-safe split protocol (rare points split before SMOTE; calibration never sees synthetic or train points)
-- Sanity tests (`test_core.py`, `test_advisor.py`) and `run_all.py`
+- Exploratory scripts `step01`–`step09` and `old_version/` preserved as historical references
+- Leakage-safe data and preprocessing pipeline (`experiments/common.py`, `allocation/api.py`): preprocessing (imputation, scaling, one-hot encoding) is fitted strictly on training folds; SMOTE is generated only from real minority training points and uses categorical-safe handling (`rebalance/smote.py`) for mixed numerical/categorical data
+- Corrected allocation rule (`allocation/rule.py`): validates `(m, alpha, delta, eta)`, verifies Beta reliability `P(coverage >= 1 - alpha - delta) >= 1 - eta` for **every** candidate in the window, minimizes quantile slack with smallest-`n` tie-breaking, never allocates all `m` samples to calibration, and returns `None` when infeasible
+- Conformal core (`conformal/core.py`) and experimental cross-conformal (`conformal/cross.py`) with `alpha` validation, empty calibration handling, and floating-point-safe rank boundaries
+- Experiments RQ1–RQ5 (`exp_min_size`, `exp_regime_map`, `exp_leakage`, `exp_allocation_rule`, `exp_cross_conformal`) plus real-dataset experiments (`exp_real_datasets`, `exp_real_regime`, `exp_real_allocation`) comparing methods A–E across both Random Forest and Logistic Regression with dataset-wise safe CSV updates and separate `_quick.csv` outputs
+- Unit and boundary tests (`tests/test_core.py`, `tests/test_advisor.py`)
 
-Still in progress / not done:
+## Known Limitations
 
-- Project is **not complete**; APIs, docs, and experiment coverage can still change
-- Xie et al. (2025) frequency-based splitting baseline and RC3P are not implemented
-- Class-conditional guarantee for cross-conformal is not proven here
-- More datasets, models, and a proper package/release are not ready yet
-
-Use this README as a status snapshot for check-ins, not as a claim that the work is finished.
+- The Xie et al. (2025) frequency-based splitting baseline and RC3P are not implemented.
+- Cross-conformal prediction has only a weaker proven marginal guarantee (~`1 - 2*alpha`) and is not proven here for class-conditional coverage.
+- Local CSV datasets (`creditcard_local`, `IEEE-CIS`) require external data files placed under `minority_cp/data/` or `data/` (skipped cleanly when absent).
+- Empirical minimum observed coverage (`worst_cov`) across repetitions is reported as an observed sample minimum, not a statistical lower confidence bound or formal guarantee.
 
 ## Quick start
 
@@ -91,6 +90,7 @@ Used throughout `minority_cp/`:
 | RQ4 allocation rule vs baselines | `minority_cp/experiments/exp_allocation_rule.py` | `fig4_rule_vs_baselines.png` |
 | RQ5 small-`m` reuse | `minority_cp/experiments/exp_cross_conformal.py` | `fig5_small_m.png` |
 | Real datasets | `minority_cp/experiments/exp_real_datasets.py` | `fig6_real_datasets.png` |
+| Real-dataset allocation (A–E) | `minority_cp/experiments/exp_real_allocation.py` | `fig9_real_allocation.png` |
 
 Run one experiment with `python -m experiments.exp_leakage` (add `--quick` for a short version). Details: [`minority_cp/README.md`](minority_cp/README.md).
 
@@ -109,8 +109,4 @@ Inside `minority_cp/`:
 - `allocation/` — calibration-size rule, `recommend()`, `RareClassConformal`
 - `experiments/` — shared setup plus one script per question
 - `analysis/` — figures
-- `tests/` — sanity checks
-
-## Known limits
-
-One synthetic dataset plus two semi-natural real ones; forest and logistic models; 30–60 repeats. Cross-conformal has a weaker proven worst-case guarantee (about `1 - 2*alpha`) and is not proven here for the class-conditional case. The Xie et al. (2025) frequency-based splitting baseline and RC3P are not implemented.
+- `tests/` — sanity checks and boundary tests
